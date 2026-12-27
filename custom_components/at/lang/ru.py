@@ -1,21 +1,10 @@
-"""Russian language pack (draft translation, awaiting native-speaker review).
-
-Notes for the reviewer:
-- grammatical person: every ``summary_verbs`` entry is first-person perfective future
-  («Включу ...»), because confirmations render as «Хорошо, в 23:00 я включу ...»;
-- entity/area names arrive in the nominative, so ``place_target`` wraps the place in
-  parentheses instead of guessing a prepositional case («Светильники (Кухня)»);
-- «в 21 час» is refused (a bare 24-hour hour), like English "at 21"; say «в 21:00»
-  or «в двадцать один ноль-ноль».
-"""
+"""Russian language pack."""
 
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import Any
 
 from . import LanguagePack
-
-UNSUPPORTED_LANGUAGE = "Извини, планирование пока недоступно на этом языке."
 
 
 def format_clock(dt: datetime) -> str:
@@ -41,16 +30,17 @@ def format_spoken_time(dt: datetime) -> str:
     return f"{spoken} {suffix}" if dt.minute == 0 else f"{spoken}:{dt.minute:02d} {suffix}"
 
 
+# Accusative singular for feminine units because format_duration only appears after «через».
 _PLURAL_FORMS = {
-    "секунда": ("секунда", "секунды", "секунд"),
-    "минута": ("минута", "минуты", "минут"),
+    "секунда": ("секунду", "секунды", "секунд"),
+    "минута": ("минуту", "минуты", "минут"),
     "час": ("час", "часа", "часов"),
     "день": ("день", "дня", "дней"),
 }
 
 
 def _plural(count: int, forms: tuple[str, str, str]) -> str:
-    """Russian plural forms: 1 секунда, 2 секунды, 5 секунд."""
+    """Russian plural forms: 1 секунду, 2 секунды, 5 секунд."""
     if count % 100 in (11, 12, 13, 14) or count % 10 in (0, 5, 6, 7, 8, 9):
         return forms[2]
     if count % 10 == 1:
@@ -73,10 +63,6 @@ _UNITS = {
     "один": 1,
     "одна": 1,
     "одну": 1,
-    "час": 1,
-    "минуту": 1,
-    "секунду": 1,
-    "день": 1,
     "два": 2,
     "две": 2,
     "три": 3,
@@ -87,6 +73,7 @@ _UNITS = {
     "восемь": 8,
     "девять": 9,
 }
+_BARE = {"час": 1, "минуту": 1, "секунду": 1, "день": 1}
 _TEENS = {
     "десять": 10,
     "одиннадцать": 11,
@@ -109,9 +96,9 @@ _TENS = {
     "восемьдесят": 80,
     "девяносто": 90,
 }
-_ZERO = {"ноль": 0, "нуль": 0, "ноль-ноль": 0, "ноль ноль": 0}
+_ZERO = {"ноль": 0, "нуль": 0, "ноль-ноль": 0, "ноль ноль": 0, "нуль-нуль": 0, "нуль ноль": 0}
 _ONEHALF = {"полтора": 1, "полторы": 1}
-_NUMBER_WORDS = {"units": _UNITS, "teens": _TEENS, "tens": _TENS, "zero": _ZERO, "onehalf": _ONEHALF}
+_NUMBER_WORDS = {"units": _UNITS, "bare": _BARE, "teens": _TEENS, "tens": _TENS, "zero": _ZERO, "onehalf": _ONEHALF}
 
 # Russian hundreds are single words («двести» = 200), so every one is a scale word.
 _SCALES = {
@@ -135,20 +122,16 @@ _MINUTE_WORDS = (
     r"|(?:%(num_tens)s)(?:\s+(?:%(num_units)s))?|%(num_teens)s"
 )
 # 1 to 23 as spoken hours: «час», «один», «два», «тринадцать», «двадцать один»
-_HOUR_WORDS = r"(?:%(num_tens)s)(?:\s+(?:%(num_units)s))?|%(num_teens)s|%(num_units)s"
+_HOUR_WORDS = r"(?:%(num_tens)s)(?:\s+(?:%(num_units)s))?|%(num_teens)s|%(num_units)s|час"
 # 1 to 999: «двести двадцать пять», «сто», «девяносто девять»
 _NUMBER = rf"(?:%(scale)s)(?:\s+(?:{_SMALL}))?|{_SMALL}"
 
 
 def _unit_forms() -> dict[int, tuple[str, ...]]:
-    forms: dict[int, tuple[str, ...]] = {}
+    forms: dict[int, list[str]] = {}
     for word, value in _UNITS.items():
-        if word in ("час", "минуту", "секунду", "день"):  # bare-unit words, not counting words
-            continue
-        forms.setdefault(value, ())
-        if word not in forms[value]:
-            forms[value] = (*forms[value], word)
-    return forms
+        forms.setdefault(value, []).append(word)
+    return {value: tuple(words) for value, words in forms.items()}
 
 
 _UNIT_FORMS = _unit_forms()
@@ -188,19 +171,25 @@ def _spelled(numbers: Iterable[int]) -> dict[str, list[dict[str, Any]]]:
 # lists drawn from the parser's own tables, so whatever a template matches the time parser
 # understands. A bare hour after 12 still matches, so the parser refuses it instead of
 # Assist running the command now.
-_CLOCK = "в ({hour}[:{minute}] [{meridiem}]|{hour_word} [{minute_word}] [{meridiem}]|{named})"
-_DAYREF = "({day}|в {weekday}) [{period}]"
+_CLOCK = (
+    "в ({hour}[:{minute}] [час|часа|часов] [{meridiem}]"
+    "|{hour_word} [{minute_word}] [час|часа|часов] [{meridiem}]|{named})"
+)
+_DAYREF = "({day}|(в|во) {weekday}) [{period}]"
 _COUNT = "({number}|{number_word})"
 _ABSOLUTE = [f"{_DAYREF} {_CLOCK}", f"{_CLOCK} {_DAYREF}", _CLOCK]
 _RELATIVE = [
     _COUNT.join(("через ", " [с половиной] {unit}")),
     "через {onehalf} {unit}",
-    "через (час|минуту|секунду|день)",
-    "через (полчаса|пол-часа|пол часа|полминуты|пол-минуты|пол минуты|полдня|пол-дня|пол дня)",
+    "через (час|минуту|секунду|день) [с половиной]",
+    (
+        "через (полчаса|пол-часа|пол часа|полминуты|пол-минуты|пол минуты"
+        "|полсекунды|пол-секунды|пол секунды|полдня|пол-дня|пол дня)"
+    ),
 ]
 _WHAT = "что запланировано"
-_JOB_CLOCK = "{hour}[:{minute}] [{meridiem}]"
-_JOB_DAY = "[({day}|в {weekday})]"
+_JOB_CLOCK = "{hour}[:{minute}] [час|часа|часов] [{meridiem}]"
+_JOB_DAY = "[({day}|(в|во) {weekday})]"
 
 
 def _either_side(phrases: list[str]) -> list[str]:
@@ -211,23 +200,28 @@ def _values(words: Iterable[str]) -> dict[str, list[str]]:
     return {"values": list(words)}
 
 
+# «ночью» maps to core's "morning" (AM) period: in Russian, «ночью в 2» is 02:00, not 14:00
+# (core's "night" period is PM, for English "tonight at 8"). Both «днём» and «днем» are accepted.
 _DAY_WORDS = {
     "сегодня": ("today", None),
     "сегодня утром": ("today", "morning"),
     "сегодня днём": ("today", "afternoon"),
+    "сегодня днем": ("today", "afternoon"),
     "сегодня вечером": ("today", "evening"),
-    "сегодня ночью": ("today", "night"),
+    "сегодня ночью": ("today", "morning"),
     "завтра": ("tomorrow", None),
     "завтра утром": ("tomorrow", "morning"),
     "завтра днём": ("tomorrow", "afternoon"),
+    "завтра днем": ("tomorrow", "afternoon"),
     "завтра вечером": ("tomorrow", "evening"),
-    "завтра ночью": ("tomorrow", "night"),
+    "завтра ночью": ("tomorrow", "morning"),
 }
 _PERIOD_WORDS = {
     "утром": "morning",
     "днём": "afternoon",
+    "днем": "afternoon",
     "вечером": "evening",
-    "ночью": "night",
+    "ночью": "morning",
 }
 # Accusative forms, as they stand after «в»: «в пятницу», «во вторник».
 _WEEKDAY_WORDS = {
@@ -281,11 +275,7 @@ RU = LanguagePack(
         "relative": [
             r"через\s+(?P<count>%(number)s)(?P<half>\s+с\s+половиной)?\s+(?P<unit>%(unit)s)",
             r"через\s+(?P<count>%(num_onehalf)s)(?P<half>)\s+(?P<unit>%(unit)s)",
-            # «через час»: one word is both the count and the unit; the lookbehind is fixed-width.
-            r"через\s+(?P<unit>час)(?<=(?P<count>час))(?P<half>\s+с\s+половиной)?",
-            r"через\s+(?P<unit>минуту)(?<=(?P<count>минуту))(?P<half>\s+с\s+половиной)?",
-            r"через\s+(?P<unit>секунду)(?<=(?P<count>секунду))(?P<half>\s+с\s+половиной)?",
-            r"через\s+(?P<unit>день)(?<=(?P<count>день))(?P<half>\s+с\s+половиной)?",
+            r"через\s+(?P<count>(?P<unit>час|минуту|секунду|день))(?P<half>\s+с\s+половиной)?",
             r"через\s+пол(?:\s+|-)?(?P<halfonly>%(unit)s)",
         ],
         "number": _NUMBER,
@@ -316,23 +306,27 @@ RU = LanguagePack(
         "run": ["(запусти|выполни|активируй) {name}"],
         "announce_area": [
             "(скажи|объяви|передай) (в|на) {area} [что] {message}",
-            "(скажи|объяви|передай) (всем|всех) (в|на) {area} [что] {message}",
-            "(скажи|объяви|передай) [что] {message} (в|на) {area}",
-            "(скажи|объяви|передай) (всем|всех) [что] {message} (в|на) {area}",
+            "(скажи|объяви|передай) всем (в|на) {area} [что] {message}",
+            "(объяви|передай) [что] {message} (в|на) {area}",
+            "(скажи|объяви|передай) всем [что] {message} (в|на) {area}",
         ],
         "announce_floor": [
-            "(скажи|объяви|передай) [(на|в)] {floor} [что] {message}",
-            "(скажи|объяви|передай) (всем|всех) [(на|в)] {floor} [что] {message}",
-            "(скажи|объяви|передай) [что] {message} [(на|в)] {floor}",
-            "(скажи|объяви|передай) (всем|всех) [что] {message} [(на|в)] {floor}",
+            "(объяви|передай) [(на|в)] {floor} [что] {message}",
+            "скажи (на|в) {floor} [что] {message}",
+            "(скажи|объяви|передай) всем [(на|в)] {floor} [что] {message}",
+            "(объяви|передай) [что] {message} (на|в) {floor}",
+            "(скажи|объяви|передай) всем [что] {message} (на|в) {floor}",
         ],
         "announce_everyone": [
-            "скажи (всем|всех) [что] {message}",
-            "передай (всем|всех) [что] {message}",
+            "(скажи|передай) всем [что] {message}",
             "(объяви|объяви всем|объяви на весь дом) [что] {message}",
         ],
-        "announce_area_no_message": ["(скажи|объяви|передай) [(всем|всех)] [(в|на)] {area}"],
-        "announce_floor_no_message": ["(скажи|объяви|передай) [(всем|всех)] [(на|в)] {floor}"],
+        "announce_area_no_message": ["(скажи|объяви|передай) [всем] (в|на) {area}"],
+        "announce_floor_no_message": [
+            "(объяви|передай) [всем] [(на|в)] {floor}",
+            "скажи (на|в) {floor}",
+            "скажи всем [(на|в)] {floor}",
+        ],
         "schedule_absolute": _either_side(_ABSOLUTE),
         "schedule_relative": _either_side(_RELATIVE),
         "list": [_WHAT, f"{_WHAT} {{scope}}", f"{_WHAT} на {{name}}"],
@@ -340,7 +334,8 @@ RU = LanguagePack(
             "(отмени|убери) {all}",
             f"(отмени|убери) [задание|задачу|сценарий] (на|в) {_JOB_CLOCK} {_JOB_DAY}",
             f"(отмени|убери) [задание|задачу|сценарий] {_JOB_DAY} (на|в) {_JOB_CLOCK}",
-            "(отмени|убери) {name}",
+            "(отмени|убери) (задание|задачу|задания|задачи) [(на|для|по)] {name}",
+            "(отмени|убери) {name} {thing}",
         ],
     },
     sentence_lists={
@@ -356,7 +351,13 @@ RU = LanguagePack(
             ]
         },
         "minute_word": {
-            "values": [{"in": word, "out": 0} for word in ("ноль ноль", "ноль-ноль", "нуль нуль")]
+            "values": [{"in": word, "out": 0} for word in ("ноль ноль", "ноль-ноль", "нуль нуль", "нуль-нуль")]
+            + [
+                {"in": f"{zero} {word}", "out": n}
+                for zero in ("ноль", "нуль")
+                for n in range(1, 10)
+                for word in _UNIT_FORMS[n]
+            ]
             + _spelled(range(10, 60))["values"]
         },
         "unit": _values(_UNIT_WORDS),
@@ -371,7 +372,9 @@ RU = LanguagePack(
         "scope": {
             "values": [
                 {"in": "сегодня", "out": "today"},
+                {"in": "на сегодня", "out": "today"},
                 {"in": "сегодня вечером", "out": "tonight"},
+                {"in": "на сегодня вечером", "out": "tonight"},
                 {"in": "вечером", "out": "tonight"},
                 {"in": "на вечер", "out": "tonight"},
                 {"in": "завтра", "out": "tomorrow"},
@@ -379,7 +382,41 @@ RU = LanguagePack(
             ]
         },
         "all": _values(
-            ["всё", "все", "все задания", "всё запланированное", "все запланированные задания", "все мои задания"]
+            [
+                "всё",
+                "все",
+                "все задания",
+                "всё запланированное",
+                "все запланированное",
+                "все запланированные задания",
+                "все мои задания",
+            ]
+        ),
+        # The noun after a name in «отмени утренний сценарий»; bare «отмени {name}» would catch
+        # «отмени таймер» and «убери на кухне».
+        "thing": _values(
+            [
+                "задание",
+                "задания",
+                "задачу",
+                "задачи",
+                "свет",
+                "лампу",
+                "светильник",
+                "выключатель",
+                "вентилятор",
+                "шторы",
+                "жалюзи",
+                "термостат",
+                "медиаплеер",
+                "пылесос",
+                "газонокосилку",
+                "клапан",
+                "замок",
+                "сцену",
+                "сценарий",
+                "автоматизацию",
+            ]
         ),
     },
     sentence_clock="в {hour}:{minute:02d} {meridiem}",
@@ -406,8 +443,8 @@ RU = LanguagePack(
         "HassMediaUnpause": "Возобновлю {name}",
         "HassMediaNext": "Включу следующую дорожку на {name}",
         "HassMediaPrevious": "Верну предыдущую дорожку на {name}",
-        "HassMediaPlayerMute": "Уберу звук {name}",
-        "HassMediaPlayerUnmute": "Верну звук {name}",
+        "HassMediaPlayerMute": "Выключу звук на {name}",
+        "HassMediaPlayerUnmute": "Включу звук на {name}",
         "HassVacuumStart": "Запущу {name}",
         "HassVacuumReturnToBase": "Отправлю {name} на базу",
         "HassLawnMowerStartMowing": "Запущу {name}",
@@ -458,12 +495,12 @@ RU = LanguagePack(
         "no_match": (
             "Я планирую только команды, которые могу проверить прямо сейчас: называй устройство, "
             "как оно записано в Home Assistant (например, «свет зал»), и указывай время. "
-            "Таймеры и вопросы задавай ассистенту напрямую."
+            "Для таймеров и вопросов обращайся к ассистенту напрямую."
         ),
         "refused": (
             "Я планирую только команды, которые могу проверить прямо сейчас: называй устройство, "
             "как оно записано в Home Assistant (например, «свет зал»), и указывай время. "
-            "Таймеры и вопросы задавай ассистенту напрямую."
+            "Для таймеров и вопросов обращайся к ассистенту напрямую."
         ),
         "no_target": "Ничего с названием {name} не найдено.",
         "no_target_domain": "Среди {domain} ничего с названием {name} не найдено.",
@@ -471,7 +508,7 @@ RU = LanguagePack(
         "no_message_floor": "Что объявить: {floor}?",
     },
     responses={
-        "absolute": "Хорошо{day}, в {time} я {summary}.",
+        "absolute": "Хорошо,{day} в {time} я {summary}.",
         "relative": "Хорошо, через {duration}, в {time}, я {summary}.",
         "today": " сегодня",
         "yesterday": " вчера",
@@ -509,22 +546,23 @@ RU = LanguagePack(
         "cancel_one": "Отменено: {item}.",
         "cancel_none": "Не нашлось запланированного задания под этот запрос.",
         "cancel_ambiguous": "Заданий по {name}: {count}. Время: {times}. Скажи «отмени задание {first}».",
-        "cancel_ambiguous_by_summary": "Заданий по {name}: {count}: {items}. Скажи «отмени {first}».",
+        "cancel_ambiguous_by_summary": "Заданий по {name}: {count}: {items}. Скажи «отмени задание {first}».",
         "cancel_job": "на {time}{day}",
         "cancel_all": "Отменено заданий: {count}.",
         "cancel_all_one": "Отменено задание: {count}.",
         "cancel_all_left": " Заданий, созданных автоматизациями, не тронуто: {count}.",
         "cancel_all_left_one": " Задание, созданное автоматизацией, не тронуто: {count}.",
-        "bad_time": (
-            "Не удалось разобрать время. Укажи его так: «через 10 минут», «в 18:30» "
-            "или «завтра в 7 утра»."
-        ),
+        "cancel_all_admin_only": " Заданий, которые может отменить только администратор, не тронуто: {count}.",
+        "cancel_all_admin_only_one": " Задание, которое может отменить только администратор, не тронуто: {count}.",
+        "cancel_admin_only": "Только администратор может отменить: {item}.",
+        "bad_time": "Не удалось разобрать время. Укажи его так: «через 10 минут», «в 18:30» или «завтра в 7 утра».",
         "announced": "Готово",
         "spoken_time": format_spoken_time,
         "duration": format_duration,
+        "clock": format_clock,
     },
     logbook={
-        "scheduled": "запланировано {summary} на {time}",
+        "scheduled": "запланировано: {summary} на {time}",
         "executed": "выполнено: {summary}",
         "failed": "не выполнено: {summary}: {error}",
         "failed_no_error": "не выполнено: {summary}",
@@ -539,7 +577,7 @@ RU = LanguagePack(
         "entity_gone": "Объекта {entity_id} больше нет",
         "action_invalid": "{action}: сохранённое действие недействительно: {error}",
         "action_failed": "{summary}: {error}",
-        "intent_not_exposed": "{intent}: {target} не показан голосовым ассистентам",
+        "intent_not_exposed": "{intent}: {target} не доступен голосовым ассистентам",
         "intent_not_found": "{intent}: {target} не найден ({reason})",
         "intent_no_match": "нет совпадения",
         "automation_triggered": "Запущено: {name}",
@@ -547,7 +585,7 @@ RU = LanguagePack(
         "intent_failed": "{intent} для {target} завершился с ошибкой: {error}",
         # Why a picked action was refused (core/actions.py)
         "action_one_step": "действие должно состоять ровно из одного шага",
-        "action_step_mapping": "шаг должен быть сопоставлением",
+        "action_step_mapping": "шаг должен быть словарём",
         "action_step_service": "шаг должен вызывать сервис",
         "action_extra_keys": "{name} не допускает {keys}",
         "target_missing": "{name} требует цель",
@@ -555,7 +593,7 @@ RU = LanguagePack(
         "target_ids_strings": "идентификаторы цели {name} должны быть строками",
         "target_specific": "цель {name} должна указывать конкретные идентификаторы",
         "templates_admin_only": "Шаблоны доступны только администраторам",
-        "data_mapping": "данные {name} должны быть сопоставлением",
+        "data_mapping": "данные {name} должны быть словарём",
         # Voice intents
         "not_set_up": "Извини, планирование не настроено.",
     },
